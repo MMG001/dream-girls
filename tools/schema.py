@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """
-Dream Girls — Interlinked JSON-LD entity graph generator (spec v3.1).
+Dream Girls — Interlinked JSON-LD entity graph generator (spec v3.6).
 
-Builds ONE @graph per page with stable @id cross-references, injects it into
-each page's <head> (replacing any prior JSON-LD), then runs two build-time
-checks and fails hard on any violation:
+Builds ONE @graph per page with stable @id cross-references and injects it into
+each page's <head> (replacing any prior JSON-LD). One main entity per page: the
+full business node is on the home page only, every other page carries short
+reference nodes. Build-time checks fail hard on any violation:
 
   1. @id integrity   — every referenced @id is defined on that same page
   2. property lint   — Rule-11 traps (audience on business, about/inLanguage
                        on Service, extra keys on EntryPoint, *-input on actions)
+  3. one main entity — full business node on home only, identical reference
+                       nodes elsewhere, no areaServed on Service, no price-0
+                       Offer, every entity has both machine IDs or none,
+                       every mention is named in the visible copy
 
 Run from the repo root:  python3 tools/schema.py
 """
@@ -43,10 +48,7 @@ BIZ = {
     ],
     "radius_mi": 30,
     "anchor_city": "Minneapolis", "state": "Minnesota",
-    "wiki_city":  "https://en.wikipedia.org/wiki/Minneapolis",
-    "wiki_state": "https://en.wikipedia.org/wiki/Minnesota",
-    "wiki_metro": "https://en.wikipedia.org/wiki/Minneapolis%E2%80%93Saint_Paul",  # verified title
-    "keywords": "strip club, gentlemen's club, adult entertainment, exotic dancers, nude dancers, private dances, VIP room, cabaret, Minneapolis nightlife",
+    "alternateName": ["Dream Girls Minneapolis", "Dream Girls Strip Club"],
     # visible amenities / policies (this is where the 18+ signal lives — NOT `audience`, Rule 11)
     "amenities": [
         "18+ admission with valid photo ID",
@@ -59,47 +61,62 @@ BIZ = {
     ],
 }
 
-# Concepts the business genuinely covers (Wikipedia sameAs — well-established titles)
-KNOWS = [
-    ("Strip club",  "https://en.wikipedia.org/wiki/Strip_club"),
-    ("Lap dance",   "https://en.wikipedia.org/wiki/Lap_dance"),
-    ("Stripper",    "https://en.wikipedia.org/wiki/Stripper"),
-    ("Nightlife",   "https://en.wikipedia.org/wiki/Nightlife"),
-]
+# ENTITY LEDGER — Wikipedia title + Wikidata ID, confirmed 2026-12-30 through Wikipedia's own
+# API (pageprops.wikibase_item). Never add an ID from memory: look it up, or leave the entity out.
+# No usable article (redirect to something else): juice bar, mocktail, VIP room.
+ENTITIES = {   # key: (display name, Wikipedia title, Wikidata ID, text that must be visible on the page)
+    "strip_club":   ("Strip club",         "Strip_club",         "Q6586445", r"strip club"),
+    "lap_dance":    ("Lap dance",          "Lap_dance",          "Q59195",   r"lap dances?|private dances?"),
+    "stripper":     ("Stripper",           "Stripper",           "Q1141526", r"exotic dancers?|nude dancers?|showgirls?|entertainers?"),
+    "nightlife":    ("Nightlife",          "Nightlife",          "Q1594437", r"nightlife|late-night|all night|night out"),
+    "cabaret":      ("Cabaret",            "Cabaret",            "Q131183",  r"cabaret"),
+    "cover_charge": ("Cover charge",       "Cover_charge",       "Q5179193", r"cover"),
+    "popcorn":      ("Popcorn",            "Popcorn",            "Q165112",  r"popcorn"),
+    "bachelor":     ("Bachelor party",     "Bachelor_party",     "Q1057959", r"bachelor "),
+    "bachelorette": ("Bachelorette party", "Bachelorette_party", "Q56707",   r"bachelorette"),
+    "birthday":     ("Birthday",           "Birthday",           "Q47223",   r"birthdays?"),
+    "minneapolis":  ("Minneapolis",        "Minneapolis",        "Q36091",   r"minneapolis"),
+    "minnesota":    ("Minnesota",          "Minnesota",          "Q1527",    r"minnesota|, MN"),
+}
+def entity(key, type_="Thing"):
+    name, title, qid, _ = ENTITIES[key]
+    return {"@type": type_, "name": name,
+            "sameAs": ["https://en.wikipedia.org/wiki/" + title, "https://www.wikidata.org/wiki/" + qid]}
+
+# Every topic the business covers — full business node (home page) only
+KNOWS = ["strip_club", "lap_dance", "stripper", "nightlife", "cabaret", "cover_charge", "bachelor", "bachelorette", "birthday"]
+
+# Related entities of a service page's subject → WebPage.mentions (each must be in the visible copy)
+MENTIONS = {
+    "parties.html":  ["strip_club", "bachelorette", "birthday", "cover_charge", "minneapolis"],
+    "specials.html": ["strip_club", "stripper", "cover_charge", "popcorn", "birthday", "minneapolis"],
+}
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SERVICES — per-slug metadata (three-level detail rule applied per page)
+# SERVICES — full on its own page, catalog node on home, name + url anywhere else
 # ─────────────────────────────────────────────────────────────────────────────
 SERVICES = {
-    "svc-parties": {
+    "parties": {
         "name": "Bachelor, bachelorette & group parties",
         "serviceType": "Group event hosting",
-        "url": "/parties", "own_page": "parties.html",
+        "id": "/parties#service", "url": "/parties", "own_page": "parties.html",
         "blurb": "Birthdays, bachelor and bachelorette nights, and big group blowouts. Groups of six or more get free cover.",
-        "category": ("Bachelor party", "https://en.wikipedia.org/wiki/Bachelor_party"),
-        "output": "A reserved group night with free cover for six or more",
-        "related": ["svc-vip-room", "svc-private-dances"],
-        "card_on": ["index.html"],
+        "category": "bachelor",
+        "output": "A group night with free cover for six or more",
+        "related": ["private-dances"],
     },
-    "svc-private-dances": {
+    "private-dances": {
         "name": "Private dances",
         "serviceType": "Private dance entertainment",
-        "url": "/specials", "own_page": "specials.html",
-        "blurb": "Topless and nude lap dances start at $20 on the floor. Private dance rooms are priced at the club.",
-        "category": ("Lap dance", "https://en.wikipedia.org/wiki/Lap_dance"),
+        "id": "/specials#service", "url": "/specials", "own_page": "specials.html",
+        "blurb": "Topless and nude lap dances start at $20 on the floor. Private dances and the VIP room are priced at the club.",
+        "category": "lap_dance",
         "output": "A private dance with an entertainer",
-        "related": ["svc-vip-room"],
-        "card_on": ["index.html", "roll-call.html"],
+        "min_price": 20,                               # printed on specials.html
+        "related": ["parties"],
     },
-    "svc-vip-room": {
-        "name": "VIP room",
-        "serviceType": "VIP lounge access",
-        "url": "/parties", "own_page": None,           # described on parties + specials, no dedicated page
-        "blurb": "Private dances and the VIP room are priced at the club. Ask your entertainer or the floor host to set it up.",
-        "category": ("Strip club", "https://en.wikipedia.org/wiki/Strip_club"),
-        "output": "VIP room access",
-        "related": ["svc-private-dances", "svc-parties"],
-        "card_on": ["parties.html", "specials.html", "roll-call.html"],
+    "vip-room": {                                      # no page of its own: catalog node only
+        "name": "VIP room", "id": "/#vip-room", "url": "/parties", "own_page": None, "category": None,
     },
 }
 
@@ -109,14 +126,14 @@ SERVICES = {
 PAGES = {
     "index.html":     ("WebPage",        "Home",      None),
     "about.html":     ("AboutPage",      "About",     None),
-    "specials.html":  ("WebPage",        "Specials",  "svc-private-dances"),
+    "specials.html":  ("WebPage",        "Specials",  "private-dances"),
     "roll-call.html": ("CollectionPage", "Roll Call", None),
-    "parties.html":   ("WebPage",        "Parties",   "svc-parties"),
+    "parties.html":   ("WebPage",        "Parties",   "parties"),
     "gallery.html":   ("CollectionPage", "Gallery",   None),
     "contact.html":   ("ContactPage",    "Contact",   None),
     "employment.html":("WebPage",        "Employment", None),
     "auditions.html": ("WebPage",        "Showgirl Auditions", None),
-    "faq.html":       ("FAQPage",        "FAQ",       None),
+    "faq.html":       ("WebPage",        "FAQ",       None),
     "terms.html":     ("WebPage",        "Terms & Conditions", None),
     "privacy.html":   ("WebPage",        "Privacy Policy",     None),
 }
@@ -155,10 +172,10 @@ def node_photo(fn, caption):
 # ─────────────────────────────────────────────────────────────────────────────
 # NODE BUILDERS
 # ─────────────────────────────────────────────────────────────────────────────
-def node_website():
-    return {"@type": "WebSite", "@id": ID("website"), "name": BIZ["name"],
-            "alternateName": ["Dream Girls Minneapolis", "Dream Girls Strip Club"], "url": BASE + "/",
-            "publisher": {"@id": ID("business")}, "inLanguage": LANG}
+def node_website(page):
+    ref = {"@type": "WebSite", "@id": ID("website"), "name": BIZ["name"], "url": BASE + "/"}
+    if page != "index.html": return ref                # reference node: identical on every inner page
+    return {**ref, "alternateName": BIZ["alternateName"], "publisher": {"@id": ID("business")}, "inLanguage": LANG}
 
 def node_logo():
     return {"@type": "ImageObject", "@id": ID("logo"), "url": BASE + "/assets/dream-girls-logo.png",
@@ -181,34 +198,29 @@ def entry(url):
 
 def node_business(page):
     b = BIZ
-    n = {
-        "@type": b["types"], "@id": ID("business"),
-        "name": b["name"], "url": BASE + "/",
+    ref = {"@type": b["types"], "@id": ID("business"), "name": b["name"], "url": BASE + "/"}
+    if page != "index.html": return ref                # reference node: identical on every inner page
+    return {**ref,
+        "alternateName": b["alternateName"],
         "logo": {"@id": ID("logo")}, "image": {"@id": ID("primaryimage")},
         "telephone": b["telephone"],
-        "address": {"@type": "PostalAddress", "streetAddress": b["street"], "addressLocality": b["city"],
-                    "addressRegion": b["region"], "postalCode": b["zip"], "addressCountry": "US"},
+        "address": postal_address(),
         "geo": {"@type": "GeoCoordinates", "latitude": b["lat"], "longitude": b["lng"]},
         "hasMap": b["map"],
         "openingHoursSpecification": [
             {"@type": "OpeningHoursSpecification", "dayOfWeek": h["days"], "opens": h["opens"], "closes": h["closes"]}
             for h in b["hours"]],
         "sameAs": b["sameAs"] + [b["gmp"]],
-        "areaServed": [
-            {"@id": ID("service-area")},
-            {"@type": "State", "name": b["state"], "sameAs": b["wiki_state"]},
-            {"@type": "City",  "name": b["anchor_city"], "sameAs": b["wiki_city"]},
-            # Requested by client: single metro region (not a city list). Remove for strict v3 3-node compliance.
-            {"@type": "AdministrativeArea", "name": "Minneapolis–Saint Paul (Twin Cities) metropolitan area", "sameAs": b["wiki_metro"]},
-        ],
-        "knowsAbout": [{"@type": "Thing", "name": n_, "sameAs": u} for n_, u in KNOWS],
-        "keywords": b["keywords"],
+        "areaServed": [{"@id": ID("service-area")}, entity("minnesota", "State"), entity("minneapolis", "City")],
+        "knowsAbout": [entity(k) for k in KNOWS],
         "publicAccess": True,
         "isAccessibleForFree": False,                 # cover charge is published
         "tourBookingPage": BASE + "/parties",    # party/VIP booking entry (Place scope)
         "amenityFeature": [{"@type": "LocationFeatureSpecification", "name": a, "value": True} for a in b["amenities"]],
+        # only the cover price printed on the home page
+        "makesOffer": [{"@type": "Offer", "name": "Cover until midnight", "price": COVER_EARLY, "priceCurrency": "USD"}],
         "hasOfferCatalog": {"@type": "OfferCatalog", "name": "Dream Girls services",
-            "itemListElement": [{"@type": "Offer", "itemOffered": {"@id": ID(s)}} for s in SERVICES]},
+            "itemListElement": [{"@type": "Offer", "itemOffered": {"@id": service_id(k)}} for k in SERVICES]},
         "potentialAction": [
             {"@type": "ReserveAction", "name": "Book a party", "target": entry(BASE + "/contact#party")},
             {"@type": "ApplyAction",   "name": "Apply for employment", "target": entry(BASE + "/employment")},
@@ -217,36 +229,36 @@ def node_business(page):
             {"@type": "CommunicateAction", "name": "Call Dream Girls", "target": entry("tel:+16123337326")},
         ],
     }
-    # Cover pricing is printed on specials.html only → makesOffer only there (Rule 3)
-    if page == "specials.html":
-        n["makesOffer"] = [
-            {"@type": "Offer", "name": "Cover before midnight", "price": "10", "priceCurrency": "USD", "availability": "https://schema.org/InStock"},
-            {"@type": "Offer", "name": "Cover after midnight",  "price": "15", "priceCurrency": "USD", "availability": "https://schema.org/InStock"},
-            {"@type": "Offer", "name": "First beverage (required, after midnight)", "price": "14", "priceCurrency": "USD", "availability": "https://schema.org/InStock"},
-            {"@type": "Offer", "name": "Lap dance (from)", "price": "20", "priceCurrency": "USD", "availability": "https://schema.org/InStock"},
-        ]
+
+COVER_EARLY = "10"      # cover until midnight: printed on the home page and specials.html
+
+def postal_address():
+    b = BIZ
+    return {"@type": "PostalAddress", "streetAddress": b["street"], "addressLocality": b["city"],
+            "addressRegion": b["region"], "postalCode": b["zip"], "addressCountry": "US"}
+
+def service_id(key): return BASE + SERVICES[key]["id"]
+
+def node_service_catalog(key):
+    """Home page only: the business's catalog."""
+    s = SERVICES[key]
+    n = {"@type": "Service", "@id": service_id(key), "name": s["name"], "url": BASE + s["url"], "provider": {"@id": ID("business")}}
+    if s["category"]: n["category"] = entity(s["category"])
     return n
 
-def node_service(slug, page):
-    """Three-level detail rule."""
-    s = SERVICES[slug]
-    base = {"@type": "Service", "@id": ID(slug), "name": s["name"], "url": BASE + s["url"], "provider": {"@id": ID("business")}}
-    if s["own_page"] == page:            # full node
-        cn, cu = s["category"]
-        base.update({
-            "serviceType": s["serviceType"], "description": s["blurb"],
-            "areaServed": {"@id": ID("service-area")},
-            "category": {"@type": "Thing", "name": cn, "sameAs": cu},
-            "serviceOutput": {"@type": "Thing", "name": s["output"]},
-            "isRelatedTo": [{"@id": ID(r)} for r in s["related"]],
-            "mainEntityOfPage": {"@id": page_url(page) + "#webpage"},
-        })
-    elif page in s["card_on"]:           # card-level
-        cn, cu = s["category"]
-        base.update({"serviceType": s["serviceType"], "description": s["blurb"],
-                     "areaServed": {"@id": ID("service-area")},
-                     "category": {"@type": "Thing", "name": cn, "sameAs": cu}})
-    return base                          # nav-level: @id, name, url, provider only
+def node_service(key, page):
+    """The service's own page only: the full node."""
+    s = SERVICES[key]
+    n = {"@type": "Service", "@id": service_id(key), "name": s["name"], "url": BASE + s["url"],
+         "serviceType": s["serviceType"], "description": s["blurb"], "provider": {"@id": ID("business")},
+         "category": entity(s["category"]),
+         "serviceOutput": {"@type": "Thing", "name": s["output"]},
+         "isRelatedTo": [{"@type": "Service", "name": SERVICES[r]["name"], "url": BASE + SERVICES[r]["url"]} for r in s["related"]],
+         "mainEntityOfPage": {"@id": page_url(page) + "#webpage"}}
+    if "min_price" in s:                               # "from $20" — a floor, not a fixed price
+        n["offers"] = {"@type": "Offer", "url": page_url(page), "availability": "https://schema.org/InStock",
+                       "priceSpecification": {"@type": "PriceSpecification", "minPrice": s["min_price"], "priceCurrency": "USD"}}
+    return n
 
 def node_breadcrumb(page):
     _, name, _ = PAGES[page]
@@ -263,20 +275,29 @@ def read_meta(src):
 def node_webpage(page, src):
     subtype, _, main_slug = PAGES[page]
     title, desc = read_meta(src)
+    home = page == "index.html"
+    main = ID("business") if home else service_id(main_slug) if main_slug else None
     n = {"@type": subtype, "@id": page_url(page) + "#webpage", "url": page_url(page), "name": title,
-         "description": desc, "isPartOf": {"@id": ID("website")}, "about": {"@id": ID("business")},
+         "description": desc, "isPartOf": {"@id": ID("website")}, "about": {"@id": main or ID("business")},
          "breadcrumb": {"@id": page_url(page) + "#breadcrumb"}, "primaryImageOfPage": {"@id": ID("primaryimage")},
          "inLanguage": LANG}
-    if main_slug: n["mainEntity"] = {"@id": ID(main_slug)}
+    if main: n["mainEntity"] = {"@id": main}
+    if page in MENTIONS: n["mentions"] = [entity(k) for k in MENTIONS[page]]
     if page == "gallery.html":           # ImageGallery: every photo in the tabbed grid
         n["@type"] = [subtype, "ImageGallery"]
         n["associatedMedia"] = [node_photo(fn, cap) for fn, cap in PHOTOS]
-    if page == "faq.html":               # FAQPage: mirror the visible <details> Q&A, HTML stripped
-        qa = re.findall(r"<summary>(.*?)</summary>\s*<p>(.*?)</p>", src, re.S)
-        strip = lambda x: htmlmod.unescape(re.sub(r"<[^>]+>", "", x)).strip()
-        n["mainEntity"] = [{"@type": "Question", "name": strip(q),
-                            "acceptedAnswer": {"@type": "Answer", "text": strip(a)}} for q, a in qa]
+    if page == "faq.html":
+        n["hasPart"] = {"@id": page_url(page) + "#faq"}
     return n
+
+def node_faq(page, src):
+    """FAQPage: mirrors the visible <details> Q&A, HTML stripped."""
+    qa = re.findall(r"<summary>(.*?)</summary>\s*<p>(.*?)</p>", src, re.S)
+    assert qa and len(qa) == src.count("<summary>"), "FAQ schema and visible FAQ differ"
+    strip = lambda x: htmlmod.unescape(re.sub(r"<[^>]+>", "", x)).strip()
+    return {"@type": "FAQPage", "@id": page_url(page) + "#faq", "url": page_url(page), "name": "Dream Girls FAQ",
+            "mainEntity": [{"@type": "Question", "name": strip(q),
+                            "acceptedAnswer": {"@type": "Answer", "text": strip(a)}} for q, a in qa]}
 
 EVENT_TZ = ZoneInfo("America/Chicago")
 EVENT_WEEKS = 4          # upcoming occurrences emitted per weekly night
@@ -294,7 +315,7 @@ def nodes_events(page, today=None):
     """
     if page != "specials.html": return []
     today = today or datetime.now(EVENT_TZ).date()
-    def ev(frag, name, day, desc, offer):
+    def ev(frag, name, day, desc):
         ahead = (WEEKDAYS.index(day) - today.weekday()) % 7
         out = []
         for w in range(EVENT_WEEKS):
@@ -309,14 +330,17 @@ def nodes_events(page, today=None):
                                   "repeatFrequency": "P1W", "startTime": "20:00", "endTime": "03:00",
                                   "scheduleTimezone": "America/Chicago"},
                 "image": EVENT_IMAGES,
-                "location": {"@id": ID("business")}, "organizer": {"@id": ID("business")},
+                # Google's Event result needs location.address on this page; the business node here is only a reference
+                "location": {"@type": "Place", "name": BIZ["name"], "address": postal_address()},
+                "organizer": {"@id": ID("business")},
                 "performer": {"@type": "PerformingGroup", "name": "Dream Girls entertainers", "url": BASE + "/about"},
-                "offers": {"@type": "Offer", "name": offer, "price": "0", "priceCurrency": "USD",
+                # the published cover; free entry for ID holders is in the description (never a price-0 Offer)
+                "offers": {"@type": "Offer", "name": "Cover until midnight", "price": COVER_EARLY, "priceCurrency": "USD",
                            "availability": "https://schema.org/InStock", "url": page_url(page),
                            "validFrom": start.isoformat()}})                        # door offer — valid from doors open
         return out
-    return (ev("college-night", "College Night Thursdays", "Thursday", "Free cover with college ID. Beverage purchase required.", "Free cover with college ID")
-          + ev("military-night", "Military Wednesdays", "Wednesday", "Free cover with military ID.", "Free cover with military ID"))
+    return (ev("college-night", "College Night Thursdays", "Thursday", "Free cover with college ID. Beverage purchase required.")
+          + ev("military-night", "Military Wednesdays", "Wednesday", "Free cover with military ID."))
 
 def check_events(graph, page):
     """Google Event rich-result fields: fail the build if any required/recommended one is missing."""
@@ -328,9 +352,11 @@ def check_events(graph, page):
             assert datetime.fromisoformat(o["startDate"]).utcoffset() is not None, f"[{page}] startDate needs a UTC offset"
 
 def build_graph(page, src):
-    g = [node_website(), node_business(page), node_logo(), node_primary_image(), node_service_area(),
-         node_breadcrumb(page), node_webpage(page, src)]
-    g += [node_service(s, page) for s in SERVICES]
+    g = [node_website(page), node_business(page), node_primary_image(), node_breadcrumb(page), node_webpage(page, src)]
+    if page == "index.html":
+        g += [node_logo(), node_service_area()] + [node_service_catalog(k) for k in SERVICES]
+    if PAGES[page][2]: g.append(node_service(PAGES[page][2], page))
+    if page == "faq.html": g.append(node_faq(page, src))
     g += nodes_events(page)
     return {"@context": "https://schema.org", "@graph": g}
 
@@ -368,6 +394,43 @@ def check_props(graph, page):
             bad = [k for k in o if k.endswith("-input")]
             assert not bad, f"[{page}] `-input` on {types}: {bad}"
 
+FULL_ONLY = {"address", "sameAs", "knowsAbout", "areaServed", "hasOfferCatalog", "potentialAction", "openingHoursSpecification"}
+_refs, _mains = {}, {}
+
+def visible_text(src):
+    body = re.sub(r"<(script|style).*?</\1>", " ", src[src.index("<body"):], flags=re.S)
+    return " ".join(htmlmod.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+
+def check_one_entity(graph, page, src):
+    nodes = graph["@graph"]; ids = [n["@id"] for n in nodes]
+    assert len(ids) == len(set(ids)), f"[{page}] an @id is defined twice"
+    by = {n["@id"]: n for n in nodes}
+    for frag in ("business", "website"):
+        n = by[ID(frag)]
+        if page != "index.html":
+            assert set(n) == {"@type", "@id", "name", "url"}, f"[{page}] {frag} must be a reference node"
+            assert _refs.setdefault(frag, n) == n, f"[{page}] {frag} reference node differs"
+        elif frag == "business":
+            assert FULL_ONLY <= set(n), f"[{page}] full business node is missing {FULL_ONLY - set(n)}"
+    wp = by[page_url(page) + "#webpage"]
+    main = wp.get("mainEntity", {}).get("@id")
+    if main:
+        assert main in by and wp["about"]["@id"] == main, f"[{page}] about and mainEntity differ"
+        assert _mains.setdefault(main, page) == page, f"[{page}] {main} is already the main entity of {_mains[main]}"
+    known = {n: [f"https://en.wikipedia.org/wiki/{t}", f"https://www.wikidata.org/wiki/{q}"] for n, t, q, _ in ENTITIES.values()}
+    for o in walk(graph):
+        t = o.get("@type")
+        if t == "Service": assert "areaServed" not in o, f"[{page}] areaServed on a Service"
+        if t == "Offer": assert str(o.get("price", "1")) != "0", f"[{page}] Offer with price 0"
+        if t in ("Thing", "City", "State") and "sameAs" in o:
+            assert o["sameAs"] == known.get(o["name"]), f"[{page}] unledgered IDs on {o['name']}"
+        assert not {"aggregateRating", "review"} & set(o), f"[{page}] ratings are never marked up"
+    text = visible_text(src)
+    for k in MENTIONS.get(page, []) + (KNOWS if page == "index.html" else []):
+        assert re.search(ENTITIES[k][3], text, re.I), f"[{page}] entity {k} is not named in the visible copy"
+    if page == "index.html":
+        assert BIZ["street"] in text and "(612) 333-7326" in text and f"${COVER_EARLY}" in text, "home NAP/price not visible"
+
 # ─────────────────────────────────────────────────────────────────────────────
 # INJECT
 # ─────────────────────────────────────────────────────────────────────────────
@@ -376,7 +439,7 @@ def inject(page):
     src = p.read_text()
     src = re.sub(r'\s*<script type="application/ld\+json">.*?</script>', "", src, flags=re.S)   # remove old JSON-LD
     graph = build_graph(page, src)
-    check_ids(graph, page); check_props(graph, page); check_events(graph, page)
+    check_ids(graph, page); check_props(graph, page); check_events(graph, page); check_one_entity(graph, page, src)
     js = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
     json.loads(js)  # parses
     tag = f'<script type="application/ld+json">{js}</script>\n</head>'
@@ -388,5 +451,5 @@ def inject(page):
 if __name__ == "__main__":
     for page in PAGES:
         n = inject(page)
-        print(f"  {page:16} {n:2} nodes  ✓ ids  ✓ props")
+        print(f"  {page:16} {n:2} nodes  ✓ ids  ✓ props  ✓ one entity")
     print("schema build OK — 0 dangling @ids, 0 Rule-11 violations")
