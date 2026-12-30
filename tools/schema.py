@@ -156,7 +156,8 @@ def node_photo(fn, caption):
 # NODE BUILDERS
 # ─────────────────────────────────────────────────────────────────────────────
 def node_website():
-    return {"@type": "WebSite", "@id": ID("website"), "name": BIZ["name"], "url": BASE + "/",
+    return {"@type": "WebSite", "@id": ID("website"), "name": BIZ["name"],
+            "alternateName": ["Dream Girls Minneapolis", "Dream Girls Strip Club"], "url": BASE + "/",
             "publisher": {"@id": ID("business")}, "inLanguage": LANG}
 
 def node_logo():
