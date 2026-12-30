@@ -310,7 +310,7 @@ def nodes_events(page, today=None):
                                   "scheduleTimezone": "America/Chicago"},
                 "image": EVENT_IMAGES,
                 "location": {"@id": ID("business")}, "organizer": {"@id": ID("business")},
-                "performer": {"@type": "PerformingGroup", "name": "Dream Girls entertainers", "url": BASE + "/roll-call"},
+                "performer": {"@type": "PerformingGroup", "name": "Dream Girls entertainers", "url": BASE + "/about"},
                 "offers": {"@type": "Offer", "name": offer, "price": "0", "priceCurrency": "USD",
                            "availability": "https://schema.org/InStock", "url": page_url(page),
                            "validFrom": start.isoformat()}})                        # door offer — valid from doors open

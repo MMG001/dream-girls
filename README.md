@@ -102,3 +102,9 @@ validator (they cache); confirm via view-source on the live page first.
 **Events:** Google needs a dated `startDate` per Event, so each weekly night (College Night, Military Wednesdays)
 is emitted as its next 4 dated occurrences, computed at build time. `.github/workflows/refresh-schema.yml` re-runs the build every Monday and pushes
 if the dates changed (run it by hand from the repo's Actions tab if needed). The build fails if any Event is missing a Google-required/recommended field.
+
+## Roll Call is temporarily offline (2026-12-30)
+
+`roll-call.html` stays in the repo but `/roll-call` 302-redirects to `/about`, because its cards were placeholders.
+To bring it back: add real names and photos, delete the roll-call block in `functions/_middleware.js`, and restore
+the nav, footer and in-text links, the sitemap entry, the About preview cards and the performer URL in `tools/schema.py` (see this commit's diff).
